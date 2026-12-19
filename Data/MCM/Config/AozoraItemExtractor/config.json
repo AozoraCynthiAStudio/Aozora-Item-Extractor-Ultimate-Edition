@@ -8,6 +8,64 @@
   "content": [
     {
       "type": "section",
+      "text": "$AIE_MCM_SECTION_HOTKEY"
+    },
+    {
+      "id": "AIE_MenuHotkey",
+      "type": "hotkey",
+      "text": "$AIE_MCM_HOTKEY_TEXT",
+      "help": "$AIE_MCM_HOTKEY_HELP",
+      "valueOptions": {
+        "allowModifierKeys": true
+      }
+    },
+    {
+      "id": "bInventoryLauncherEnabled:General",
+      "type": "switcher",
+      "text": "$AIE_MCM_LAUNCHER",
+      "help": "$AIE_MCM_LAUNCHER_HELP",
+      "valueOptions": {
+        "sourceType": "ModSettingBool",
+        "default": true
+      }
+    },
+    {
+      "type": "section",
+      "text": "$AIE_MCM_SECTION_EXTRACTION"
+    },
+    {
+      "id": "iWeaponAmmo:Extraction",
+      "type": "slider",
+      "text": "$AIE_MCM_WEAPON_AMMO",
+      "help": "$AIE_MCM_WEAPON_AMMO_HELP",
+      "valueOptions": {
+        "sourceType": "ModSettingInt",
+        "default": 1000,
+        "min": 0,
+        "max": 1000,
+        "step": 100
+      }
+    },
+    {
+      "id": "iAmmoGroupPreset:Extraction",
+      "type": "stepper",
+      "text": "$AIE_MCM_AMMO_GROUP",
+      "help": "$AIE_MCM_AMMO_GROUP_HELP",
+      "valueOptions": {
+        "sourceType": "ModSettingInt",
+        "default": 3,
+        "options": [
+          "1",
+          "10",
+          "50",
+          "100",
+          "500",
+          "1000"
+        ]
+      }
+    },
+    {
+      "type": "section",
       "text": "$AIE_MCM_SECTION_APPEARANCE"
     },
     {
@@ -64,64 +122,6 @@
           "$AIE_MCM_PRESET_LAVENDER",
           "$AIE_MCM_PRESET_WHITE"
         ]
-      }
-    },
-    {
-      "type": "section",
-      "text": "$AIE_MCM_SECTION_EXTRACTION"
-    },
-    {
-      "id": "iWeaponAmmo:Extraction",
-      "type": "slider",
-      "text": "$AIE_MCM_WEAPON_AMMO",
-      "help": "$AIE_MCM_WEAPON_AMMO_HELP",
-      "valueOptions": {
-        "sourceType": "ModSettingInt",
-        "default": 1000,
-        "min": 0,
-        "max": 1000,
-        "step": 100
-      }
-    },
-    {
-      "id": "iAmmoGroupPreset:Extraction",
-      "type": "stepper",
-      "text": "$AIE_MCM_AMMO_GROUP",
-      "help": "$AIE_MCM_AMMO_GROUP_HELP",
-      "valueOptions": {
-        "sourceType": "ModSettingInt",
-        "default": 3,
-        "options": [
-          "1",
-          "10",
-          "50",
-          "100",
-          "500",
-          "1000"
-        ]
-      }
-    },
-    {
-      "type": "section",
-      "text": "$AIE_MCM_SECTION_HOTKEY"
-    },
-    {
-      "id": "bInventoryLauncherEnabled:General",
-      "type": "switcher",
-      "text": "$AIE_MCM_LAUNCHER",
-      "help": "$AIE_MCM_LAUNCHER_HELP",
-      "valueOptions": {
-        "sourceType": "ModSettingBool",
-        "default": true
-      }
-    },
-    {
-      "id": "AIE_MenuHotkey",
-      "type": "hotkey",
-      "text": "$AIE_MCM_HOTKEY_TEXT",
-      "help": "$AIE_MCM_HOTKEY_HELP",
-      "valueOptions": {
-        "allowModifierKeys": true
       }
     },
     {

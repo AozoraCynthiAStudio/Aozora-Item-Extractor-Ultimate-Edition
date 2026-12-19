@@ -4,7 +4,9 @@
 
 [Downloads](https://github.com/AozoraCynthiAStudio/Aozora-Item-Extractor-Ultimate-Edition/releases/latest) · [中文](../README.md) · [Build](BUILD.md)
 
-A Fallout 4 item extractor with a consistent two-pane interface, plugin/item discovery, extraction and return actions, HUD theme colors, and optional mascot guidance. Version **v1.0.8** adds an MCM toggle for the inventory launcher item. Disabling it removes the item and stops automatic replacement; enabling it restores a missing item. Enabled by default for controller users.
+A Fallout 4 item extractor with a consistent two-pane interface, plugin/item discovery, extraction and return actions, HUD theme colors, and optional mascot guidance. In **v1.0.9**, search inside a plugin by item name and see changed counts pulse in the focus color. [Release notes](RELEASE_v1.0.9.md)
+
+MCM lists the hotkey first, followed by the inventory launcher toggle. Disabling it removes the item and stops automatic replacement; enabling it restores a missing item. Enabled by default for controller users.
 
 ![Extraction menu](../发布物料/Extractor.png)
 
@@ -36,7 +38,7 @@ Configure these in `Data/F4SE/Plugins/AozoraItemExtractor.ini`.
 
 - **Take / Return:** one group of the selected item; return is capped by the remaining returnable amount.
 - **Batch:** quantities are actual item counts, **not group multipliers**. x10 ammo means ten rounds. Presets include 1/10/50/100/1000, adjusted for configured and returnable quantities.
-- **Take All:** one group of every extractable item in the selected plugin, regardless of the current category filter. Large transfers are processed in batches.
+- **Take All:** one group of every extractable item in the selected plugin, regardless of the category or search filter. Large transfers are processed in batches.
 - **Return All:** all currently returnable session items, regardless of category, including items taken from other plugin pages during the same menu session.
 
 ### Starter ammunition
@@ -60,10 +62,13 @@ Returning to the plugin browser preserves the session. Closing the whole menu en
 | Switch panes | A/D or left/right | D-pad or left stick |
 | Switch categories | Z/C | **LT/RT** |
 | Search in plugin browser | F or click | Y |
+| Search inside a plugin | F or click | LB |
 | Batch in extraction page | Q | Y |
 | Take All / Return All | R | X |
 | Back | Tab | B |
 | Batch quantity | A/D or left/right | D-pad left/right |
+
+Click × to clear a search. Click outside or press Tab, Esc, or B to finish typing and keep the results.
 
 ## Installation
 

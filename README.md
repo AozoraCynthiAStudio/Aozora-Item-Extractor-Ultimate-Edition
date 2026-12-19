@@ -20,7 +20,11 @@
 
 **English:** A Fallout 4 item extractor with an Aozora-styled UI, keyboard/mouse and controller support, and practical features inspired by community item extractors. [Read the full English description](docs/README_EN.md).
 
-当前版本为 **v1.0.8**：新增 MCM 背包启动物品开关，关闭后移除并停止补发，重新开启会自动恢复。默认开启，方便手柄玩家。内部插件名、脚本及表单标识沿用原实现。
+当前版本为 **v1.0.9**。提取页按 F 或 LB 搜索物品名，Y 仍用于批量操作。搜索叠加当前分类，全部提取仍覆盖整个插件。界面按游戏语言加载翻译，缺词沿用基础表。
+
+左栏数量变化时会短暂放大并显示焦点色。MCM 热键现已置顶。[查看本版更新与下载说明](docs/RELEASE_v1.0.9.md)
+
+v1.0.8 新增 MCM 背包启动物品开关，关闭后移除并停止补发，重新开启会自动恢复。默认开启，方便手柄玩家。内部插件名、脚本及表单标识沿用原实现。
 
 ## 界面预览
 
@@ -94,12 +98,13 @@
 | 左右栏切换 | A/D 或 ←/→ | 方向键左右 / 左摇杆 |
 | 分类切换 | Z/C | **LT/RT** |
 | 搜索（插件页） | F 或点击搜索栏 | Y |
+| 搜索（提取页） | F 或点击搜索栏 | LB |
 | 批量（提取页） | Q | Y |
 | 全部提取 / 全部归还 | R | X |
 | 返回 | Tab | B |
 | 数量弹窗选择 | A/D 或 ←/→ | 方向键左右 |
 
-搜索模式下输入文字，Enter、Tab 或 Esc 可退出输入。鼠标可点击分类、物品和数量选项。
+点击 × 清空搜索。点击空白处或按 Tab、Esc、手柄 B 结束输入并保留结果。
 
 ## 安装
 

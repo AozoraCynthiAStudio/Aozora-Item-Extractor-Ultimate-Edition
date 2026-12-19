@@ -2,6 +2,8 @@
 #define NOMINMAX
 #endif
 #include "ScaleformMenu.h"
+#include <filesystem>
+#include <fstream>
 #include "Performance.h"
 #include "PreviewSpike.h"
 
@@ -33,6 +35,7 @@
 #include "RE/U/UI_MESSAGE_TYPE.h"
 #include "Scaleform/G/GFx_ASMovieRootBase.h"
 #include <Windows.h>
+#include "ItemTranslations.h"
 
 namespace AIE::ScaleformUI
 {
@@ -42,15 +45,40 @@ namespace AIE::ScaleformUI
         constexpr std::string_view kMoviePath = "Interface/AozoraItemExtractorMenu.swf";
         constexpr std::int32_t kConsoleKey = 0xC0;
 
-        void EnsureItemExtractorTranslations(RE::BSScaleformManager* scaleform)
-        {
-            static bool loaded = false;
-            if (loaded || !scaleform || !scaleform->loader) return;
-            auto* translator = scaleform->GetTranslator();
+        std::filesystem::path GameRoot() {
+            std::array<wchar_t,MAX_PATH> path{};
+            const auto length=GetModuleFileNameW(nullptr,path.data(),static_cast<DWORD>(path.size()));
+            return length?std::filesystem::path(path.data()).parent_path():std::filesystem::path{};
+        }
+        Locale::Table labels;
+        void EnsureItemExtractorTranslations(RE::BSScaleformManager* manager) {
+            if (!labels.empty()) return;
+            if (!manager || !manager->loader) return;
+            auto* translator=manager->GetTranslator();
             if (!translator) return;
-            translator->AddTranslationsMod("AozoraItemExtractor");
+            const auto* setting=RE::GetINISetting("sLanguage:General");
+            const auto language=Locale::Code(setting?setting->GetString():std::string_view{"en"});
+
+            std::string nativeFile;
+            for (const auto& code:Locale::Candidates(language)) {
+                const auto fileName="AozoraItemExtractor_"+code+".txt";
+                std::ifstream file(GameRoot()/"Data"/"Interface"/"Translations"/fileName,std::ios::binary|std::ios::ate);
+                if (!file) continue;
+                const std::streamoff size=file.tellg();
+                if (size<1 || size>static_cast<std::streamoff>(Locale::Limit)) {
+                    REX::WARN("AIE translation invalid size file={}",fileName);
+                    continue;
+                }
+                std::string bytes(static_cast<size_t>(size),'\0');
+                file.seekg(0);
+                if (!file.read(bytes.data(),size)) continue;
+                const auto count=Locale::Merge(labels,Locale::Decode(bytes));
+                REX::INFO("AIE translations file={} entries={} utf16={}",fileName,count,Locale::Wide(bytes));
+                if (count && Locale::Wide(bytes)) nativeFile="Interface\\Translations\\"+fileName;
+            }
+            if (!nativeFile.empty()) translator->AddTranslationsFile(nativeFile.c_str());
             translator->Release();
-            loaded = true;
+            REX::INFO("AIE localization language={} merged={} scaleform={}",language,labels.size(),nativeFile);
         }
 
         enum class NativeFunction : std::intptr_t
@@ -363,9 +391,7 @@ namespace AIE::ScaleformUI
                         SendKey("back");
                         return;
                     }
-                    if (button == RE::BS_BUTTON_CODE::kEnter) {
-                        InvokePanel("root1.Menu_mc.FinishSearch");
-                    } else if (button == RE::BS_BUTTON_CODE::kBackspace) {
+                    if (button == RE::BS_BUTTON_CODE::kBackspace) {
                         InvokePanel("root1.Menu_mc.HandleSearchBackspace");
                     } else if (button == RE::BS_BUTTON_CODE::kDelete) {
                         InvokePanel("root1.Menu_mc.HandleSearchDelete");
@@ -414,6 +440,7 @@ namespace AIE::ScaleformUI
                     case RE::BS_BUTTON_CODE::kAButton: key = "confirm"; break;
                     case RE::BS_BUTTON_CODE::kBButton:
                     case RE::BS_BUTTON_CODE::kBack: key = "back"; break;
+                    case RE::BS_BUTTON_CODE::kLShoulder: key = "item-search"; break;
                     case RE::BS_BUTTON_CODE::kYButton: key = "search"; break;
                     case RE::BS_BUTTON_CODE::kXButton: key = "take-all"; break;
                     case RE::BS_BUTTON_CODE::kDPAD_Up: key = "up"; break;
@@ -525,6 +552,13 @@ namespace AIE::ScaleformUI
                 theme.SetMember("g", Scaleform::GFx::Value(snapshotData.theme.g));
                 theme.SetMember("b", Scaleform::GFx::Value(snapshotData.theme.b));
                 snapshot.SetMember("theme", theme);
+                if (!sentLabels && !labels.empty()) {
+                    Scaleform::GFx::Value translations;
+                    uiMovie->CreateObject(std::addressof(translations));
+                    for (const auto& [key, value] : labels) SetString(translations, key.c_str(), value);
+                    snapshot.SetMember("translations", translations);
+                    sentLabels = true;
+                }
                 snapshot.SetMember("mascotEnabled", Scaleform::GFx::Value(snapshotData.mascotEnabled));
                 snapshot.SetMember("useFISIcons", Scaleform::GFx::Value(snapshotData.useFISIcons));
                 snapshot.SetMember("perfTrace", Scaleform::GFx::Value(static_cast<double>(AIE::Perf::enabled.load() ? snapshotData.traceID : 0)));
@@ -536,6 +570,8 @@ namespace AIE::ScaleformUI
             }
 
         private:
+            bool sentLabels{ false };
+
             void InvokePanel(const char* function, const Scaleform::GFx::Value* args = nullptr, std::uint32_t argCount = 0)
             {
                 if (uiMovie && uiMovie->asMovieRoot) {

@@ -1299,17 +1299,13 @@ namespace
         if (value[0]) return _wtoi(value) != 0;
         // Preserve an existing manual opt-out. A missing new key is not an ON override.
         const bool enabled = ReadIniUInt(L"General", L"AddLauncherOnLoad", 1) != 0;
-        if (migrate && WritePrivateProfileStringW(L"General", L"bInventoryLauncherEnabled", enabled ? L"1" : L"0", settings.c_str())) {
-            // MCM registers keys from Config/settings.ini at startup and caches them.
-            // Keep that cache in sync when migrating a legacy manual opt-out.
-            if (GetModuleHandleW(L"mcm.dll")) {
-                if (auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton()) {
-                    static_cast<RE::BSScript::IVirtualMachine*>(vm)->DispatchStaticCall(RE::BSFixedString("MCM"), RE::BSFixedString("SetModSettingBool"),
-                        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor>{},
-                        RE::BSFixedString("AozoraItemExtractor"), RE::BSFixedString("bInventoryLauncherEnabled:General"), enabled);
-                }
-            }
-            Log(std::string("LAUNCHER_SETTING migrated=") + (enabled ? "1" : "0"));
+        // Seed the file before MCM reads its settings. Never dispatch a Papyrus
+        // call during inventory reconciliation, including on the first load.
+        if (migrate) {
+            const bool written = WritePrivateProfileStringW(L"General", L"bInventoryLauncherEnabled",
+                enabled ? L"1" : L"0", settings.c_str()) != 0;
+            Log(std::string("LAUNCHER_SETTING startup ") + (written ? "migrated=" : "write-failed fallback=") +
+                (enabled ? "1" : "0"));
         }
         return enabled;
     }
@@ -1325,7 +1321,7 @@ namespace
         auto* form = data ? data->LookupForm(kLauncherLocalFormID, kPluginFile) : nullptr;
         auto* object = form ? form->As<RE::TESBoundObject>() : nullptr;
         if (!player || !player->inventoryList || !object) return;
-        const bool enabled = IsLauncherEnabled(true);
+        const bool enabled = IsLauncherEnabled();
         const auto count = InventoryCount(player, object);
         if (enabled && count == 0) {
             player->AddObjectToContainer(object, {}, 1, nullptr, RE::ITEM_REMOVE_REASON::kNone);
@@ -1422,7 +1418,7 @@ namespace
 
 AIE_EXPORT F4SE::PluginVersionData F4SEPlugin_Version = []() noexcept {
     F4SE::PluginVersionData version{};
-    version.PluginVersion({ 1, 0, 8, 0 });
+    version.PluginVersion({ 1, 0, 9, 0 });
     version.PluginName(kPluginName);
     version.AuthorName("Aozora");
     version.UsesAddressLibrary(true);
@@ -1562,12 +1558,13 @@ bool RegisterPapyrus(RE::BSScript::IVirtualMachine* vm)
 F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* f4seInterface)
 {
     F4SE::Init(f4seInterface, { .log = true, .logName = "AozoraItemExtractor" });
-    Log("Aozora Item Extractor load build=release-1.0.8-20261018 runtime=" + F4SE::GetRuntimeVersion().string());
+    Log("Aozora Item Extractor load build=test-1.0.9g-20261217 runtime=" + F4SE::GetRuntimeVersion().string());
 #ifdef AIE_PREVIEW_SPIKE
     Log("EXPERIMENTAL_PREVIEW enabled");
 #else
     Log("EXPERIMENTAL_PREVIEW disabled");
 #endif
+    IsLauncherEnabled(true);
     ReadConfig();
     ConfigureScaleformCallbacks();
     if (auto* messaging = F4SE::GetMessagingInterface()) {

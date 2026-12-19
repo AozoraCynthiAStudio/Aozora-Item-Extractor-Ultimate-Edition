@@ -2,7 +2,10 @@ from pathlib import Path
 import zipfile,struct,hashlib,shutil,json
 r=Path(__file__).resolve().parents[1];version=(r/'VERSION.txt').read_text().strip();out=r/'package/formal';out.mkdir(parents=True,exist_ok=True)
 dll = r/'Data/F4SE/Plugins/AozoraItemExtractor.dll'
-if b'PreviewSpike07' in dll.read_bytes():
+runtime = dll.read_bytes()
+if b'SetModSettingBool' in runtime or b'LAUNCHER_SETTING startup ' not in runtime:
+ raise RuntimeError('Launcher migration fix missing. Rebuild the native DLL before packaging.')
+if b'PreviewSpike07' in runtime:
  raise RuntimeError('Experimental 3D preview detected in runtime DLL. Rebuild with --preview_spike=n before packaging.')
 coreName=f'Aozora Item Extractor Ultimate Edition v{version}'
 patchName=f'Aozora Item Extractor Ultimate Edition CHS Patch v{version}'
@@ -60,8 +63,18 @@ with zipfile.ZipFile(out/(sourceName+'.zip'),'w',zipfile.ZIP_DEFLATED) as z:
    if p.is_file() and not (folder == '发布物料' and p.suffix.lower() in {'.mp4','.mov','.mkv','.webm','.avi'}) and not any(v in ['build','.xmake','__pycache__'] for v in p.relative_to(r/folder).parts):z.write(p,p.relative_to(r).as_posix())
  for p in r.iterdir():
   if p.is_file() and (p.suffix in ['.md','.txt'] or p.name in ['.gitignore','.gitattributes']):z.write(p,p.name)
+import csv
+kitName=f'Aozora Item Extractor Translation Kit v{version}'
+kit=out/kitName
+shutil.copytree(r/'tools/translation-kit',kit,dirs_exist_ok=True)
+shutil.copyfile(r/'translations/AozoraItemExtractor_en.txt',kit/'AozoraItemExtractor_en.txt')
+with (kit/'Key-Reference.csv').open('w',encoding='utf-8-sig',newline='') as f:
+ writer=csv.writer(f)
+ writer.writerow(['Key','English','简体中文'])
+ writer.writerows((key,value,cn[key]) for key,value in en.items())
+writezip(kit,out/(kitName+'.zip'))
 lines=[]
-for name in [coreName,patchName,sourceName]:
+for name in [coreName,patchName,sourceName,kitName]:
  p=out/(name+'.zip');lines.append(hashlib.sha256(p.read_bytes()).hexdigest().upper()+'  '+p.name)
 (out/'SHA256SUMS.txt').write_text('\n'.join(lines)+'\n',encoding='utf-8')
 (out/'MANIFEST.json').write_text(json.dumps({'version':version,'translationKeys':len(en),'coreFiles':[n for n,p in files],'patchEspChanges':edits,'runtimeBaseline':version,'runtimeChanged':True},ensure_ascii=False,indent=2),encoding='utf-8')

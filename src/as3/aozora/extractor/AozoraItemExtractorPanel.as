@@ -147,7 +147,14 @@ package aozora.extractor
         private var session:Array = [];
         private var pluginFilter:String = "ALL";
         private var pluginIndex:int = 0;
-        private var query:String = "";
+        private var pluginQuery:String = "";
+        private var itemQuery:String = "";
+        private function get query():String { return page == "extract" ? itemQuery : pluginQuery; }
+        private function set query(value:String):void
+        {
+            if (page == "extract") itemQuery = value;
+            else pluginQuery = value;
+        }
         private var pluginSearchTimer:Timer = new Timer(120, 1);
         private var pluginSearchQuery:String = "";
         private var pluginSearchResults:Array;
@@ -237,6 +244,9 @@ package aozora.extractor
         private var searchField:TextField;
         private var searchPlaceholder:TextField;
         private var searchCaretIndex:int = 0;
+        private var editingHint:TextField;
+        private var clearSearchButton:Sprite;
+        private var blankHit:Sprite = new Sprite();
         private var rendering:Boolean = false;
         private var pluginCounter:TextField;
         private var footerPrimaryAction:TextField;
@@ -289,6 +299,7 @@ package aozora.extractor
         public function ApplySnapshot(snapshot:Object):void
         {
             if (!snapshot) return;
+            if (snapshot.translations) translations = snapshot.translations;
             var perfStarted:int = getTimer();
             perfTrace = uint(snapshot.perfTrace || 0);
             perfApplyAt = perfStarted;
@@ -302,6 +313,12 @@ package aozora.extractor
             if (snapshot.items is Array) { items = snapshot.items as Array; itemCategoryCache = {}; }
             if (snapshot.session is Array) session = snapshot.session as Array;
             if (snapshot.inputMode != null) inputMode = snapshot.inputMode == "gamepad" ? "gamepad" : "keyboard";
+            if ((snapshot.plugin != null && String(snapshot.plugin) != activePlugin) ||
+                (snapshot.page != null && String(snapshot.page) != page)) {
+                setSearchFocus(false, false);
+                itemQuery = "";
+                itemCategoryCache = {};
+            }
             if (snapshot.plugin != null) activePlugin = String(snapshot.plugin);
             if (snapshot.page != null) page = String(snapshot.page);
             if (snapshot.pluginFilter != null) pluginFilter = String(snapshot.pluginFilter);
@@ -323,7 +340,7 @@ package aozora.extractor
             if (pendingItemFocus && page == "extract" && snapshot.items is Array && activePlugin == pendingFocusPlugin) {
                 pendingItemFocus = false;
                 pane = "right"; itemCategory = "all";
-                var focusTokens:Array = searchTokens(query);
+                var focusTokens:Array = searchTokens(pluginQuery);
                 for (var searchIndex:int = 0; searchIndex < items.length; ++searchIndex) {
                     if (matchesSearch(String(items[searchIndex].name || ""), focusTokens)) {
                         rightIndex = searchIndex;
@@ -345,8 +362,70 @@ package aozora.extractor
 
         public function UpdateSession(value:Array):void
         {
+            var before:Object = {};
+            for each (var entry:Object in session)
+                if (entry) before[uint(entry.formID)] = uint(entry.returnable);
             session = value ? value : [];
+            // Take All sends multiple snapshots. Preserve in-flight times by FormID
+            // across redraws, even when a row moves to another position.
+            carriedStarts = {};
+            for each (var pulse:Object in countPulses)
+                carriedStarts[pulse.id] = pulse.start;
+            batchStart = getTimer();
+            previousCounts = before;
             render();
+            previousCounts = null;
+            carriedStarts = null;
+            if (countPulses.length) {
+                addEventListener(Event.ENTER_FRAME, animateCount);
+                animateCount(null);
+            }
+        }
+
+        private var previousCounts:Object;
+        private var carriedStarts:Object;
+        private var batchStart:int;
+        private var countPulses:Array = [];
+
+        private function restoreCount(pulse:Object):void
+        {
+            var field:TextField = pulse.field;
+            field.scaleX = field.scaleY = 1;
+            field.x = pulse.x;
+            field.y = pulse.y;
+            field.alpha = field.parent == focusedItemRow ? 1 : SECONDARY_ALPHA;
+            field.textColor = pulse.color;
+        }
+
+        private function stopCountPulse():void
+        {
+            removeEventListener(Event.ENTER_FRAME, animateCount);
+            for each (var pulse:Object in countPulses) restoreCount(pulse);
+            countPulses.length = 0;
+        }
+
+        private function animateCount(event:Event):void
+        {
+            var now:int = getTimer();
+            for (var i:int = countPulses.length - 1; i >= 0; --i) {
+                var pulse:Object = countPulses[i];
+                var field:TextField = pulse.field;
+                var t:Number = (now - pulse.start) / 230;
+                if (t >= 1 || !visible || !leftRowsLayer || !leftRowsLayer.contains(field)) {
+                    restoreCount(pulse);
+                    countPulses.splice(i, 1);
+                    continue;
+                }
+                var amount:Number = (1 - t) * (1 - t);
+                var scale:Number = 1 + 0.16 * amount;
+                field.scaleX = field.scaleY = scale;
+                field.x = pulse.x - pulse.width * (scale - 1);
+                field.y = pulse.y - 2 * amount;
+                field.textColor = blend(focusColor, pulse.color, 1 - t * t);
+                field.alpha = field.parent == focusedItemRow ? 1 :
+                    SECONDARY_ALPHA + (1 - SECONDARY_ALPHA) * amount;
+            }
+            if (!countPulses.length) removeEventListener(Event.ENTER_FRAME, animateCount);
         }
 
         public function SetInputMode(value:String):void
@@ -380,19 +459,21 @@ package aozora.extractor
                 else if (key == "back") closeBatch();
                 return;
             }
-            if (searchFocused && page == "nav" && (key == "tab" || key == "back")) {
+            if (searchFocused && (key == "tab" || key == "back")) {
                 setSearchFocus(false);
                 return;
             }
-            if (searchFocused && page == "nav") return;
-            if (key == "up" || key == "w") moveSelection(-1);
+            if (searchFocused) return;
+            if (page == "extract" && key == "item-search")
+                setSearchFocus(true);
+            else if (key == "up" || key == "w") moveSelection(-1);
             else if (key == "down" || key == "s") moveSelection(1);
             else if (key == "left" || key == "a" || key == "category-left") moveHorizontal(-1);
             else if (key == "right" || key == "d" || key == "category-right") moveHorizontal(1);
             else if (key == "category-prev") moveCategory(-1);
             else if (key == "category-next") moveCategory(1);
             else if (key == "search") {
-                if (page == "nav") {
+                if (page == "nav" || source == 1) {
                     // The activation button and its CharacterEvent arrive separately.
                     searchActivationTime = source == 1 ? getTimer() : -1;
                     setSearchFocus(true);
@@ -408,7 +489,7 @@ package aozora.extractor
         {
             // Native search routing owns editing. Vanilla mapped actions (including
             // Backspace cancel and WASD navigation) must not also reach the menu.
-            if (searchFocused && page == "nav") return true;
+            if (searchFocused) return true;
             var eventName:String = String(code).toLowerCase();
             if (eventName.indexOf("up") >= 0) HandleKey("up");
             else if (eventName.indexOf("down") >= 0) HandleKey("down");
@@ -493,6 +574,7 @@ package aozora.extractor
         private function render(reason:String = "state-update"):void
         {
             var perfStarted:int = getTimer();
+            stopCountPulse();
             ++perfRenderCount;
             reportPerformance("render-begin", 0, "");
             rendering = true;
@@ -1012,7 +1094,6 @@ package aozora.extractor
             searchField.type = searchFocused ? "input" : "dynamic";
             searchField.selectable = searchFocused;
             searchField.tabEnabled = false;
-            searchField.width = width - (searchFocused ? 225 : 42);
             searchField.height = 26;
             searchField.x = x + 32;
             searchField.y = y + 7;
@@ -1032,13 +1113,47 @@ package aozora.extractor
                 // Field replacement during redraw is not an explicit search exit.
             });
             visualTarget.addChild(searchField);
-            searchPlaceholder = drawFixedText(x + 32, y + 7, width - 42, TEXT.searchPlaceholder, 13, PRIMARY_ROW_TEXT, 0.78, false, "left");
-            searchPlaceholder.visible = query.length == 0 && !searchFocused;
-            if (searchFocused) {
-                drawFixedText(x + width - 191, y + 9, 183, "$AIE_SEARCH_EDITING", 10, focusColor, 1, false, "right");
-                // Native TextField caret/selection supports IME and paste.
-            }
+            searchPlaceholder = drawFixedText(x + 32, y + 7, width - 42, page == "extract" ? (inputMode == "gamepad" ? "$AIE_ITEM_SEARCH_PAD" : "$AIE_ITEM_SEARCH") : TEXT.searchPlaceholder, 13, PRIMARY_ROW_TEXT, 0.78, false, "left");
+            editingHint = drawFixedText(x + width - 36, y + 7, 32,
+                inputMode == "gamepad" ? "B" : "Tab", 12, focusColor, 1, false, "center");
+
+            clearSearchButton = new Sprite();
+            clearSearchButton.buttonMode = true;
+            clearSearchButton.tabEnabled = false;
+            clearSearchButton.x = x + width - 16;
+            clearSearchButton.y = y + 16;
+            var g:Graphics = clearSearchButton.graphics;
+            g.beginFill(0, 0);
+            g.drawRect(-13, -13, 26, 26);
+            g.endFill();
+            g.lineStyle(1.6, focusColor);
+            g.moveTo(-4, -4); g.lineTo(4, 4);
+            g.moveTo(-4, 4); g.lineTo(4, -4);
+            clearSearchButton.addEventListener(MouseEvent.CLICK, clearSearch);
+            searchChrome.addChild(clearSearchButton);
+            layoutSearchControls();
             visualTarget = previousTarget;
+        }
+
+        private function layoutSearchControls():void
+        {
+            if (!searchField || !clearSearchButton || !searchArea) return;
+            var hasText:Boolean = query.length > 0;
+            searchPlaceholder.visible = !hasText && !searchFocused;
+            clearSearchButton.visible = hasText;
+            editingHint.visible = searchFocused;
+            editingHint.x = searchArea.right - 36 - (hasText ? 26 : 0);
+            searchField.width = searchArea.width - 42 - (hasText ? 26 : 0) - (searchFocused ? 32 : 0);
+        }
+
+        private function clearSearch(event:MouseEvent):void
+        {
+            // Keep the current edit mode. Do not bubble to the field activation handler.
+            event.stopPropagation();
+            query = "";
+            searchCaretIndex = 0;
+            searchQueryChanged();
+            refreshSearchViewport();
         }
 
         private function updateSearchAppearance():void
@@ -1087,15 +1202,13 @@ package aozora.extractor
             if (!searchFocused) { searchField.text = query; return; }
             query = searchField.text;
             searchCaretIndex = searchField.caretIndex;
-            pluginIndex = 0;
-            pluginScrollStart = 0;
             searchQueryChanged();
             refreshSearchViewport();
         }
 
         public function HandleSearchCharacter(code:uint):void
         {
-            if (!searchFocused || page != "nav" || !searchField) return;
+            if (!searchFocused || !searchField) return;
             if (searchActivationTime >= 0) {
                 var activationAge:int = getTimer() - searchActivationTime;
                 searchActivationTime = -1;
@@ -1114,68 +1227,59 @@ package aozora.extractor
             query = searchField.text.substr(0, begin) + inserted + searchField.text.substr(end);
             query = query.substr(0, 80);
             searchCaretIndex = Math.min(query.length, begin + inserted.length);
-            pluginIndex = pluginScrollStart = 0;
             searchQueryChanged();
             refreshSearchViewport();
         }
 
         public function HandleSearchBackspace():void
         {
-            if (!searchFocused || page != "nav" || !searchField) return;
+            if (!searchFocused || !searchField) return;
             var begin:int = searchField.selectionBeginIndex, end:int = searchField.selectionEndIndex;
             query = searchField.text;
             if (begin == end) { if (begin <= 0) return; --begin; }
             query = query.substr(0, begin) + query.substr(end);
             searchCaretIndex = begin;
-            pluginIndex = pluginScrollStart = 0;
             searchQueryChanged();
             refreshSearchViewport();
         }
 
         public function HandleSearchDelete():void
         {
-            if (!searchFocused || page != "nav" || !searchField) return;
+            if (!searchFocused || !searchField) return;
             var begin:int = searchField.selectionBeginIndex, end:int = searchField.selectionEndIndex;
             query = searchField.text;
             if (begin == end) { if (end >= query.length) return; ++end; }
             query = query.substr(0, begin) + query.substr(end);
             searchCaretIndex = begin;
-            pluginIndex = pluginScrollStart = 0;
             searchQueryChanged();
             refreshSearchViewport();
         }
 
         public function MoveSearchCaret(delta:int):void
         {
-            if (!searchFocused || page != "nav") return;
+            if (!searchFocused) return;
             searchCaretIndex = Math.max(0, Math.min(searchField.caretIndex + delta, query.length));
             refreshSearchViewport();
-        }
-
-        public function FinishSearch():void
-        {
-            if (searchFocused) setSearchFocus(false);
         }
 
         private function applySearchEdit():void
         {
             query = searchField.text;
             searchCaretIndex = searchField.caretIndex;
-            pluginIndex = 0;
-            pluginScrollStart = 0;
             searchQueryChanged();
             refreshSearchViewport();
         }
 
         private function refreshSearchViewport():void
         {
-            if (page != "nav" || !searchField) return;
+            if (!searchField) return;
             // Programmatic edits and IME direct commits share query/caret state.
             if (searchField.text != query) searchField.text = query;
-            if (searchPlaceholder) searchPlaceholder.visible = query.length == 0 && !searchFocused;
+            layoutSearchControls();
             searchCaretIndex = Math.max(0, Math.min(searchCaretIndex, query.length));
             if (stage && searchFocused) stage.focus = searchField;
             searchField.setSelection(searchCaretIndex, searchCaretIndex);
+            if (page == "extract") return;
             rebuildPluginViewport();
             var shown:Array = visiblePlugins();
             if (pluginCounter) pluginCounter.text = shown.length ? (pluginIndex + 1) + " / " + shown.length : "0 / 0";
@@ -1194,8 +1298,10 @@ package aozora.extractor
         {
             if (searchFocused == value) return;
             if (value) { endScrollbarDrag(); stopRightScroll(); }
+            if (value && page == "extract") setActivePane("right");
             searchFocused = value;
-            if (searchPlaceholder) searchPlaceholder.visible = query.length == 0 && !value;
+            blankHit.visible = value;
+            layoutSearchControls();
             if (searchField) {
                 searchField.type = value ? "input" : "dynamic";
                 searchField.selectable = value;
@@ -1235,6 +1341,11 @@ package aozora.extractor
             drawPluginScrollTrack(layer, scrollX, y, rowH * maxRows, source.length, maxRows, start);
         }
 
+        private function emptyColumnText(kind:String):String
+        {
+            return kind == "left" ? TEXT.noSessionItems : (trimmedSearch(itemQuery).length ? "$AIE_ITEM_EMPTY" : TEXT.noModItems);
+        }
+
         private function drawColumn(x:Number, y:Number, width:Number, height:Number, title:String,
             source:Array, selected:int, scrollStart:int, focused:Boolean, kind:String):void
         {
@@ -1247,26 +1358,27 @@ package aozora.extractor
             visualTarget.addChild(header);
             columnHeaders[kind] = header;
             columnBounds[kind] = { x: x, y: y, width: width, height: height };
-            columnTitles[kind] = drawFixedText(x + 14, y + 4, width - 88, title, 16,
+            columnTitles[kind] = drawFixedText(x + 14, y + 4, kind == "right" ? 105 : width - 88, title, 16,
                 0xE8EEF0, 1, true, "left");
             columnCounts[kind] = drawFixedText(x + width - 62, y + 7, 48, String(source.length), 12,
                 secondaryText, SECONDARY_ALPHA, false, "right");
             paintColumnChrome(kind);
+            if (kind == "right") drawSearch(x + 122, y - 2, width - 188);
 
             var listY:Number = y + EXTRACT_LIST_TOP;
             var listHeight:Number = height - EXTRACT_LIST_HEIGHT_INSET;
             var rowH:Number = ITEM_ROW_HEIGHT;
             var maxRows:int = itemVisibleRows(height);
-            if (source.length == 0) {
-                drawFixedText(x + 16, listY + 18, width - 34,
-                    kind == "left" ? TEXT.noSessionItems : TEXT.noModItems,
-                    13, mutedText, 0.94, false, "left");
-            }
             var rowsLayer:Sprite = new Sprite();
             rowsLayer.name = "itemRows_" + kind;
             rowLayer.addChild(rowsLayer);
             if (kind == "left") leftRowsLayer = rowsLayer;
             else rightRowsLayer = rowsLayer;
+            if (source.length == 0) {
+                addTextTo(rowsLayer, x + 16, listY + 18, width - 34,
+                    emptyColumnText(kind),
+                    13, mutedText, 0.94, false, "left");
+            }
             if (source.length > 0)
                 drawItemRows(rowsLayer, x, y, width, height, source, selected, scrollStart, focused, kind);
         }
@@ -1357,10 +1469,10 @@ package aozora.extractor
         {
             paintColumnChrome("left");
             paintColumnChrome("right");
-            if (footerBatchAction) footerBatchAction.text = pane == "left" ? TEXT.batchReturn : TEXT.batchTake;
-            if (footerAllAction) footerAllAction.text = pane == "left" ? TEXT.returnAll : TEXT.takeAll;
+            if (footerBatchAction) footerBatchAction.text = localized(pane == "left" ? TEXT.batchReturn : TEXT.batchTake);
+            if (footerAllAction) footerAllAction.text = localized(pane == "left" ? TEXT.returnAll : TEXT.takeAll);
             if (footerPrimaryAction) {
-                footerPrimaryAction.text = pane == "left" ? TEXT.returnItem : TEXT.take;
+                footerPrimaryAction.text = localized(pane == "left" ? TEXT.returnItem : TEXT.take);
                 footerPrimaryAction.setTextFormat(footerPrimaryAction.defaultTextFormat);
             }
         }
@@ -1398,6 +1510,15 @@ package aozora.extractor
                     countWidth, count, 12, unavailable ? themeColor(0.55) : themeColor(0.92),
                     unavailable ? DISABLED_ALPHA : (selected ? 1 : SECONDARY_ALPHA), false, "right");
                 countField.name = "rowCount";
+                if (kind == "left" && previousCounts) {
+                    var id:uint = uint(value.formID);
+                    var changed:Boolean = uint(previousCounts[id]) != returnable;
+                    if (changed || carriedStarts[id] !== undefined) {
+                        countPulses.push({id:id, field:countField, color:countField.textColor,
+                            x:countField.x, y:countField.y, width:countField.width,
+                            start:changed ? batchStart : carriedStarts[id]});
+                    }
+                }
             }
             return row;
         }
@@ -1960,6 +2081,16 @@ package aozora.extractor
 
         private function searchQueryChanged():void
         {
+            if (page == "extract") {
+                itemCategoryCache = {};
+                rightIndex = rightScrollStart = 0;
+                searchTopIndex = -1;
+                pendingItemFocus = false;
+                searchMouseGuard = false;
+                rebuildItemViewport("right");
+                return;
+            }
+            pluginIndex = pluginScrollStart = 0;
             pluginSearchTimer.reset();
             pluginSearchResults = null;
             pluginSearchQuery = "";
@@ -1968,14 +2099,14 @@ package aozora.extractor
 
         private function dispatchPluginSearch(event:TimerEvent):void
         {
-            if (trimmedSearch(query).length < 2 || !stage) return;
+            if (trimmedSearch(pluginQuery).length < 2 || !stage) return;
             if (BGSCodeObj && BGSCodeObj.SearchPluginsAndItems is Function)
-                BGSCodeObj.SearchPluginsAndItems(query);
+                BGSCodeObj.SearchPluginsAndItems(pluginQuery);
         }
 
         public function ApplyPluginSearchResults(responseQuery:String, results:Array, totalItemMatches:uint):void
         {
-            if (responseQuery != query || trimmedSearch(query).length < 2) return;
+            if (responseQuery != pluginQuery || trimmedSearch(pluginQuery).length < 2) return;
             var oldList:Array = visiblePlugins();
             var selectedName:String = oldList.length ? String(oldList[clampIndex(pluginIndex, oldList.length)].name) : "";
             pluginSearchQuery = responseQuery;
@@ -1993,10 +2124,10 @@ package aozora.extractor
 
         private function visiblePlugins():Array
         {
-            var trimmed:String = trimmedSearch(query);
-            var tokens:Array = trimmed.length ? searchTokens(query) : [];
+            var trimmed:String = trimmedSearch(pluginQuery);
+            var tokens:Array = trimmed.length ? searchTokens(pluginQuery) : [];
             var nativeResults:Boolean = trimmed.length >= 2 &&
-                pluginSearchQuery == query && pluginSearchResults != null;
+                pluginSearchQuery == pluginQuery && pluginSearchResults != null;
             var source:Array = nativeResults ? pluginSearchResults : plugins;
             var result:Array = [];
             for each (var value:Object in source) {
@@ -2008,11 +2139,13 @@ package aozora.extractor
 
         private function visibleItems(source:Array, categoryValue:String):Array
         {
-            if (categoryValue == "all") return source;
+            if (categoryValue == "all" && !itemQuery.length) return source;
             if (source == items && itemCategoryCache[categoryValue] != null)
                 return itemCategoryCache[categoryValue] as Array;
+            var tokens:Array = searchTokens(itemQuery);
             var filtered:Array = source.filter(function(value:Object, index:int, values:Array):Boolean {
-                return String(value.category) == categoryValue;
+                return (categoryValue == "all" || String(value.category) == categoryValue) &&
+                    (!tokens.length || matchesSearch(String(value.name || ""), tokens));
             });
             if (source == items) itemCategoryCache[categoryValue] = filtered;
             return filtered;
@@ -2112,6 +2245,8 @@ package aozora.extractor
             perfTrace = 0;
             perfEnterAt = getTimer();
             removeEventListener(Event.ENTER_FRAME, onPerfFrame);
+            itemQuery = "";
+            itemCategoryCache = {};
             activePlugin = String(selected.name);
             pendingItemFocus = selected.matchCount && int(selected.matchCount) > 0;
             pendingFocusPlugin = activePlugin;
@@ -2129,7 +2264,7 @@ package aozora.extractor
             if (page != "extract" || !BGSCodeObj) return;
             if (pane == "left") {
                 if (BGSCodeObj.ReturnAll is Function) BGSCodeObj.ReturnAll();
-            } else if (items.length && BGSCodeObj.TakeAll is Function) BGSCodeObj.TakeAll();
+            } else if (items.length && (!trimmedSearch(itemQuery).length || currentItem()) && BGSCodeObj.TakeAll is Function) BGSCodeObj.TakeAll();
         }
 
         private function openBatch():void
@@ -2227,7 +2362,7 @@ package aozora.extractor
 
         private function onMouseWheel(event:MouseEvent):void
         {
-            if (!event || event.delta == 0) return;
+            if (searchFocused || !event || event.delta == 0) return;
             var local:Point = globalToLocal(new Point(event.stageX, event.stageY));
             var delta:int = event.delta > 0 ? -1 : 1;
             var handled:Boolean = false;
@@ -2345,8 +2480,12 @@ package aozora.extractor
             }
             var y:Number = Number(bounds.columnY);
             var focused:Boolean = pane == kind;
+            if (kind == "right") columnCounts[kind].text = String(source.length);
             if (!source.length) {
                 clearLayer(layer);
+                if (focused) focusedItemRow = null;
+                addTextTo(layer, x + 16, y + EXTRACT_LIST_TOP + 18, width - 34,
+                    emptyColumnText(kind), 13, mutedText, 0.94, false, "left");
                 return;
             }
             drawItemRows(layer, x, y, width, EXTRACT_COLUMNS_HEIGHT,
@@ -2472,6 +2611,7 @@ package aozora.extractor
 
         private function onItemRowOver(event:MouseEvent):void
         {
+            if (searchFocused) return;
             if (scrollDrag || searchMouseGuard) return;
             if (searchMouseGuard) return;
             var row:Sprite = event.currentTarget as Sprite;
@@ -2584,7 +2724,7 @@ package aozora.extractor
             field.autoSize = TextFieldAutoSize.LEFT;
             field.selectable = false; field.mouseEnabled = false;
             field.embedFonts = false; field.multiline = false; field.wordWrap = false;
-            field.text = value;
+            field.text = localized(value);
             field.defaultTextFormat = makeFormat(size, color, alpha, bold, "left", tracking);
             field.alpha = alpha;
             field.setTextFormat(field.defaultTextFormat);
@@ -2608,7 +2748,7 @@ package aozora.extractor
             if (isLocalizedLabel(value)) {
                 // Match Favorites: give Scaleform the complete key before styling.
                 // A detached measuring field must never shorten a translation key.
-                field.text = value;
+                field.text = localized(value);
                 field.defaultTextFormat = makeFormat(size, color, alpha, bold, align);
             } else {
                 field.text = fitText(value, width, size, color, alpha, bold, align);
@@ -2618,6 +2758,14 @@ package aozora.extractor
             field.setTextFormat(field.defaultTextFormat);
             target.addChild(field);
             return field;
+        }
+
+        private var translations:Object = {};
+
+        private function localized(value:String):String
+        {
+            return isLocalizedLabel(value) && translations.hasOwnProperty(value) ?
+                String(translations[value]) : value;
         }
 
         private function isLocalizedLabel(value:String):Boolean
@@ -2703,7 +2851,7 @@ package aozora.extractor
         private function makeText(value:String, xPos:Number, yPos:Number, size:Number, color:uint, bold:Boolean):TextField
         {
             var field:TextField = new TextField();
-            field.x = xPos; field.y = yPos; field.text = value;
+            field.x = xPos; field.y = yPos; field.text = localized(value);
             field.defaultTextFormat = new TextFormat(bold ? "$MAIN_Font_Bold" : "$MAIN_Font", size, color, bold);
             field.setTextFormat(field.defaultTextFormat);
             field.selectable = false; field.mouseEnabled = false;
@@ -2796,6 +2944,13 @@ package aozora.extractor
             }
             contentLayer.mouseEnabled = themeLayer.mouseEnabled = rowLayer.mouseEnabled = false;
             modalLayer.mouseEnabled = false;
+            if (!blankHit.width) {
+                blankHit.graphics.beginFill(0, 0);
+                blankHit.graphics.drawRect(0, 0, STAGE_W, STAGE_H);
+                blankHit.graphics.endFill();
+            }
+            blankHit.visible = searchFocused;
+            addChild(blankHit);
             addChild(backgroundLayer); addChild(silhouetteLayer); addChild(mascotLayer);
             addChild(contentLayer); contentLayer.addChild(themeLayer); contentLayer.addChild(rowLayer);
             addChild(scanlineLayer); addChild(modalLayer);
@@ -2961,6 +3116,7 @@ package aozora.extractor
         private function onMascotRemoved(event:Event):void
         {
             if (event.target != this) return;
+            stopCountPulse();
             removeEventListener(Event.ENTER_FRAME, onPerfFrame);
             if (searchFocused) setSearchFocus(false, false);
             pluginSearchTimer.stop();

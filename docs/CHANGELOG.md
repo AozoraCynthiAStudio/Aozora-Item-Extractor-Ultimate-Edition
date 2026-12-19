@@ -1,3 +1,7 @@
+# v1.0.9
+
+[插件内搜索、数量动效、MCM 与多语言优化 / In-plugin search, quantity feedback, MCM and localization](RELEASE_v1.0.9.md)
+
 # v1.0.1
 
 - 手柄切换分类由 LB/RB 改为 LT/RT，底部提示同步更新。
