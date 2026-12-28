@@ -100,3 +100,7 @@ I accidentally included experimental 3D preview code in the v1.0.3 DLL, causing 
 ## v1.0.5: scrolling and Chinese input
 
 Drag scrollbars or click their tracks to page through long lists. The controller right stick scrolls the focused list, keeping the selected row fully visible. Chinese Input (RIME) and NA Input Support have been tested successfully; requests for other input mods are welcome.
+
+## Optional Fusion HUD icons (v1.1.0)
+
+MCM → Appearance → Icon Library → Fusion HUD. Reopen the extractor to apply. FIS and Built-in remain selectable. Without a supported Fusion HUD build or matching artwork the extractor uses its built-in glyph. No 3D preview or Favorites dependency.

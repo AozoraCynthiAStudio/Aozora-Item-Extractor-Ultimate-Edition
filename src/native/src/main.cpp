@@ -126,7 +126,7 @@ namespace
     std::unordered_map<std::string, std::vector<ItemEntry>> g_itemsByPlugin;
     std::unordered_map<std::uint32_t, SessionEntry> g_session;
     CountConfig g_config;
-    bool g_useFISIcons = true;
+    int g_itemIconSource = 0; // 0 FIS (legacy default), 1 built-in, 2 Fusion HUD
     std::atomic<std::uint64_t> g_perfTrace{0};
     std::unordered_map<std::string, std::uint64_t> g_pluginEnters;
     std::unordered_map<std::string, std::vector<AIE::ScaleformUI::ItemRow>> g_itemRowsCache;
@@ -250,11 +250,11 @@ namespace
     void ReadConfig()
     {
         const auto iconSettings = (GameRoot() / "Data" / "MCM" / "Settings" / "AozoraItemExtractor.ini").wstring();
-        const bool useFIS = GetPrivateProfileIntW(L"General", L"iItemIconSource", 0, iconSettings.c_str()) != 1;
-        if (useFIS != g_useFISIcons) {
-            // A row cached with FIS metadata must not survive a source switch.
-            g_itemRowsCache.clear();
-            g_useFISIcons = useFIS;
+        const auto raw = GetPrivateProfileIntW(L"General", L"iItemIconSource", 0, iconSettings.c_str());
+        const int mode = raw <= 2u ? static_cast<int>(raw) : 0;
+        if (mode != g_itemIconSource) {
+            g_itemRowsCache.clear(); // do not reuse another provider's metadata
+            g_itemIconSource = mode;
         }
         AIE::Perf::enabled.store(ReadIniUInt(L"General", L"bPerformanceDiagnostics", 0) != 0, std::memory_order_relaxed);
         ApplyMCMCountSettings();
@@ -724,7 +724,7 @@ namespace
             const auto returnable = std::min(entry.Net(), aboveBaseline);
             if (!returnable) continue;
             auto name = DisplayName(object);
-            const auto icon = g_useFISIcons ? AIE::ResolveFISIcon(object, name) : AIE::FISIcon{};
+            const auto icon = g_itemIconSource == 0 ? AIE::ResolveFISIcon(object, name) : AIE::FISIcon{};
             result.push_back({ formID, std::move(name), CategoryName(entry.category), count,
                 entry.groupCount, returnable, icon.library, icon.className });
         }
@@ -744,7 +744,7 @@ namespace
         snapshot.traceID = AIE::Perf::trace;
         snapshot.requestedUs = AIE::Perf::requestedUs;
         snapshot.inputMode = g_inputMode;
-        snapshot.useFISIcons = g_useFISIcons;
+        snapshot.iconSource = g_itemIconSource;
         snapshot.plugin = g_activePlugin;
         snapshot.page = g_activePlugin.empty() ? "nav" : "extract";
         snapshot.theme = ReadTheme();
@@ -763,7 +763,7 @@ namespace
                 for (const auto& item : found->second) {
                     auto* form = RE::TESForm::GetFormByID(item.formID);
                     auto* object = form ? form->As<RE::TESBoundObject>() : nullptr;
-                    const auto icon = g_useFISIcons ? AIE::ResolveFISIcon(object, item.name) : AIE::FISIcon{};
+                    const auto icon = g_itemIconSource == 0 ? AIE::ResolveFISIcon(object, item.name) : AIE::FISIcon{};
                     const auto* weapon = object ? object->As<RE::TESObjectWEAP>() : nullptr;
                     const auto starterAmmo = item.category == ItemCategory::kWeapon && weapon && weapon->weaponData.ammo ? g_config.weaponAmmo : 0u;
                     rows.push_back({ item.formID, item.name, CategoryName(item.category), 0,
@@ -911,7 +911,7 @@ namespace
         }
         ReadConfig();
         // Scanned item identities remain cached; quantities are live configuration.
-        Log(std::string("ITEM_ICON_SOURCE mode=") + (g_useFISIcons ? "fis-with-fallback" : "built-in"));
+        Log(std::string("ITEM_ICON_SOURCE mode=") + (g_itemIconSource == 2 ? "fusion-hud-with-fallback" : g_itemIconSource == 1 ? "built-in" : "fis-with-fallback"));
         for (auto& [name, items] : g_itemsByPlugin) {
             for (auto& item : items) {
                 item.groupCount = GroupCount(item.category, item.thrownWeapon);
@@ -1418,7 +1418,7 @@ namespace
 
 AIE_EXPORT F4SE::PluginVersionData F4SEPlugin_Version = []() noexcept {
     F4SE::PluginVersionData version{};
-    version.PluginVersion({ 1, 0, 9, 0 });
+    version.PluginVersion({ 1, 1, 0, 0 });
     version.PluginName(kPluginName);
     version.AuthorName("Aozora");
     version.UsesAddressLibrary(true);
@@ -1558,7 +1558,7 @@ bool RegisterPapyrus(RE::BSScript::IVirtualMachine* vm)
 F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* f4seInterface)
 {
     F4SE::Init(f4seInterface, { .log = true, .logName = "AozoraItemExtractor" });
-    Log("Aozora Item Extractor load build=test-1.0.9g-20261217 runtime=" + F4SE::GetRuntimeVersion().string());
+    Log("Aozora Item Extractor load build=1.1.0-fusion-20261228 runtime=" + F4SE::GetRuntimeVersion().string());
 #ifdef AIE_PREVIEW_SPIKE
     Log("EXPERIMENTAL_PREVIEW enabled");
 #else

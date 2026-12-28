@@ -1,6 +1,7 @@
 from pathlib import Path
-import zipfile,struct,hashlib,shutil,json
-r=Path(__file__).resolve().parents[1];version=(r/'VERSION.txt').read_text().strip();out=r/'package/formal';out.mkdir(parents=True,exist_ok=True)
+import zipfile,struct,hashlib,shutil,json,argparse
+r=Path(__file__).resolve().parents[1];version=(r/'VERSION.txt').read_text().strip();args=argparse.ArgumentParser();args.add_argument('--test',action='store_true');opt=args.parse_args()
+out=r/'package/testing'/('v'+version) if opt.test else r/'package/formal';out.mkdir(parents=True,exist_ok=True)
 dll = r/'Data/F4SE/Plugins/AozoraItemExtractor.dll'
 runtime = dll.read_bytes()
 if b'SetModSettingBool' in runtime or b'LAUNCHER_SETTING startup ' not in runtime:

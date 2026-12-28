@@ -1,3 +1,7 @@
+# v1.1.0
+
+[可选 Fusion HUD 图标 / Optional Fusion HUD icons](RELEASE_v1.1.0.md)
+
 # v1.0.9
 
 [插件内搜索、数量动效、MCM 与多语言优化 / In-plugin search, quantity feedback, MCM and localization](RELEASE_v1.0.9.md)

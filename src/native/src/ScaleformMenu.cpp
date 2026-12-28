@@ -2,6 +2,8 @@
 #define NOMINMAX
 #endif
 #include "ScaleformMenu.h"
+#include "FusionDemand.h"
+#include "FusionHud.h"
 #include <filesystem>
 #include <fstream>
 #include "Performance.h"
@@ -92,7 +94,8 @@ namespace AIE::ScaleformUI
             kReturnAll,
             kSearchFocus,
             kSearchPluginsAndItems,
-            kReportPerformance
+            kReportPerformance,
+            kVisibleFusionIcon
         };
 
         using FunctionParams = Scaleform::GFx::FunctionHandler::Params;
@@ -224,6 +227,7 @@ namespace AIE::ScaleformUI
                 MapCodeMethodToASFunction("ReturnAll", static_cast<std::int32_t>(NativeFunction::kReturnAll));
                 MapCodeMethodToASFunction("SearchFocus", static_cast<std::int32_t>(NativeFunction::kSearchFocus));
                 MapCodeMethodToASFunction("SearchPluginsAndItems", static_cast<std::int32_t>(NativeFunction::kSearchPluginsAndItems));
+                MapCodeMethodToASFunction("VisibleFusionIcon", static_cast<std::int32_t>(NativeFunction::kVisibleFusionIcon));
                 MapCodeMethodToASFunction("ReportPerformance", static_cast<std::int32_t>(NativeFunction::kReportPerformance));
             }
 
@@ -242,6 +246,7 @@ namespace AIE::ScaleformUI
                     std::pair{ "ReturnAll", NativeFunction::kReturnAll },
                     std::pair{ "SearchFocus", NativeFunction::kSearchFocus },
                     std::pair{ "SearchPluginsAndItems", NativeFunction::kSearchPluginsAndItems },
+                    std::pair{ "VisibleFusionIcon", NativeFunction::kVisibleFusionIcon },
                     std::pair{ "ReportPerformance", NativeFunction::kReportPerformance }
                 };
                 for (const auto& [name, function] : functions) {
@@ -289,6 +294,21 @@ namespace AIE::ScaleformUI
                 case NativeFunction::kSearchPluginsAndItems:
                     if (callbacks.searchPluginsAndItems) callbacks.searchPluginsAndItems(ParamString(params, 0));
                     break;
+                case NativeFunction::kVisibleFusionIcon: {
+                    if (!params.retVal || !uiMovie || !uiMovie->asMovieRoot) break;
+                    // Called by the movie after the current viewport is on stage; no scan of the catalog.
+                    bool enabled=false;
+                    {
+                        std::lock_guard lock(g_stateMutex);
+                        enabled=g_snapshot.iconSource==2 && g_snapshot.page=="extract" && !g_hidden;
+                    }
+                    // Some GFx builds box a uint above 0x7fffffff as a signed int.
+                    const auto id=params.args && params.argCount && params.args[0].IsInt()
+                        ? static_cast<std::uint32_t>(params.args[0].GetInt()) : ParamUInt32(params,0);
+                    auto data=enabled ? fusionDemand_.Lookup(id,GetTickCount64(),fusionSource_) : std::string{"!"};
+                    uiMovie->asMovieRoot->CreateString(params.retVal,data.c_str());
+                    break;
+                }
                 case NativeFunction::kReportPerformance: {
                     const auto id = ParamUInt32(params, 0);
                     const auto stage = ParamString(params, 1);
@@ -331,6 +351,7 @@ namespace AIE::ScaleformUI
 
             void OnRemovedFromMenuStack() override
             {
+                fusionDemand_={};
                 ClearSearchTextEntry();
 #ifdef AIE_PREVIEW_SPIKE
                 previewProbe_.Clear();
@@ -560,7 +581,8 @@ namespace AIE::ScaleformUI
                     sentLabels = true;
                 }
                 snapshot.SetMember("mascotEnabled", Scaleform::GFx::Value(snapshotData.mascotEnabled));
-                snapshot.SetMember("useFISIcons", Scaleform::GFx::Value(snapshotData.useFISIcons));
+                snapshot.SetMember("useFISIcons", Scaleform::GFx::Value(snapshotData.iconSource == 0));
+                snapshot.SetMember("useFusionIcons", Scaleform::GFx::Value(snapshotData.iconSource == 2));
                 snapshot.SetMember("perfTrace", Scaleform::GFx::Value(static_cast<double>(AIE::Perf::enabled.load() ? snapshotData.traceID : 0)));
                 const auto transferEnd = AIE::Perf::NowUs();
                 uiMovie->Invoke("root1.Menu_mc.ApplySnapshot", nullptr, std::addressof(snapshot), 1);
@@ -570,6 +592,8 @@ namespace AIE::ScaleformUI
             }
 
         private:
+            Fusion::Demand fusionDemand_;
+            Fusion::HudSource fusionSource_;
             bool sentLabels{ false };
 
             void InvokePanel(const char* function, const Scaleform::GFx::Value* args = nullptr, std::uint32_t argCount = 0)

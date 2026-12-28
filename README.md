@@ -20,9 +20,9 @@
 
 **English:** A Fallout 4 item extractor with an Aozora-styled UI, keyboard/mouse and controller support, and practical features inspired by community item extractors. [Read the full English description](docs/README_EN.md).
 
-当前版本为 **v1.0.9**。提取页按 F 或 LB 搜索物品名，Y 仍用于批量操作。搜索叠加当前分类，全部提取仍覆盖整个插件。界面按游戏语言加载翻译，缺词沿用基础表。
+**v1.1.0：可选 Fusion HUD 物品图标。** 在 MCM → 外观 → 图标库选择 Fusion HUD，重新打开提取器后生效。保留 FIS 与内置模式。支持的物品会使用融合图标；缺图时直接显示内置图标。只处理当前可见物品，不新增 3D 预览，也不依赖青空收藏菜单。[本版说明](docs/RELEASE_v1.1.0.md)
 
-左栏数量变化时会短暂放大并显示焦点色。MCM 热键现已置顶。[查看本版更新与下载说明](docs/RELEASE_v1.0.9.md)
+v1.0.9 的 F／LB 搜索、分类叠加与左栏数量反馈保持不变。
 
 v1.0.8 新增 MCM 背包启动物品开关，关闭后移除并停止补发，重新开启会自动恢复。默认开启，方便手柄玩家。内部插件名、脚本及表单标识沿用原实现。
 

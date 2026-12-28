@@ -8,3 +8,5 @@ translations/AozoraItemExtractor_en.txt 与 cn.txt 是 UTF-16LE BOM 翻译表。
 中文字体由游戏语言环境提供，不在补丁内嵌入第三方中文字体。
 
 1.0.9 起，自定义菜单依次加载已安装的 en 基础表和游戏语言表，缺失或空白译文沿用基础表。允许 UTF-8 和 UTF-16LE BOM 散装文件。MCM 仍需完整 UTF-16LE BOM 表。打包脚本同时生成独立 Translation Kit，详见 tools/translation-kit/README.md。
+
+v1.1.0 的翻译工具包含 81 个键，新增 $AIE_MCM_ICON_FUSION，并更新 $AIE_MCM_ICON_SOURCE_HELP。升级旧版翻译时，可用本版工具校验和补齐缺失条目。

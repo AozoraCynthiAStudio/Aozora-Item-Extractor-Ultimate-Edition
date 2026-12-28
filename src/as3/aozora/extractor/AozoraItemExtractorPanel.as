@@ -203,6 +203,13 @@ package aozora.extractor
         private var searchHovered:Boolean = false;
         private var itemCategoryCache:Object = {};
         private var useFISIcons:Boolean = true;
+        // Only the two live extraction viewports can request Fusion artwork.
+        private var useFusionIcons:Boolean = false;
+        private var fusionOff:Boolean = false;
+        private var fusionScheduled:Boolean = false;
+        private var fusionCache:Object = {};
+        private var fusionKeys:Array = [];
+        private var fusionChars:int = 0;
         private var perfTrace:uint = 0;
         private var perfEnterAt:int = -1;
         private var perfApplyAt:int = 0;
@@ -309,6 +316,11 @@ package aozora.extractor
             var wasExtractPage:Boolean = page == "extract";
             if (snapshot.mascotEnabled != null) mascotEnabled = Boolean(snapshot.mascotEnabled);
             if (snapshot.useFISIcons != null) useFISIcons = Boolean(snapshot.useFISIcons);
+            if (snapshot.useFusionIcons != null) {
+                var nextFusion:Boolean = Boolean(snapshot.useFusionIcons);
+                if (useFusionIcons != nextFusion) fusionOff = false;
+                useFusionIcons = nextFusion;
+            }
             if (snapshot.plugins is Array) plugins = snapshot.plugins as Array;
             if (snapshot.items is Array) { items = snapshot.items as Array; itemCategoryCache = {}; }
             if (snapshot.session is Array) session = snapshot.session as Array;
@@ -439,6 +451,7 @@ package aozora.extractor
             if (visible && value) mascotPage = "";
             if (value) { endScrollbarDrag(); stopRightScroll(); }
             visible = !value;
+            scheduleFusion();
             if (!value && mascotLayer) renderMascot();
         }
 
@@ -607,6 +620,7 @@ package aozora.extractor
                 visualTarget = themeLayer;
             }
             rendering = false;
+            scheduleFusion();
             if (searchFocused && searchField && stage) {
                 stage.focus = searchField;
                 searchCaretIndex = Math.max(0, Math.min(searchCaretIndex, searchField.text.length));
@@ -1411,6 +1425,7 @@ package aozora.extractor
             }
             drawScrollTrack(layer, x + width - 9, listY + 4, 3, listHeight - 8,
                 source.length, maxRows, start, focused, kind);
+            scheduleFusion();
         }
 
         private function itemVisibleRows(height:Number):int
@@ -1487,14 +1502,19 @@ package aozora.extractor
             icon.name = "rowIcon";
             icon.mouseEnabled = false;
             icon.mouseChildren = false;
-            drawItemIcon(icon, value, categoryName, 20, height / 2, themeColor(1.0));
+            var fid:uint = useFusionIcons && (kind == "right" || kind == "left") ? uint(value.formID) : 0;
+            var fkey:String = String(fid);
+            var known:Boolean = fid != 0 && fusionCache.hasOwnProperty(fkey);
+            if (!known || !drawFusion(icon, String(fusionCache[fkey])))
+                drawItemIcon(icon, value, categoryName, 20, height / 2, themeColor(1.0));
             icon.alpha = selected ? 1 : 0.86;
             row.addChild(icon);
             var label:String = String(value.name || "");
             var returnable:uint = uint(value.returnable || 0);
             var unavailable:Boolean = kind == "left" && returnable == 0;
             icon.alpha = unavailable ? 0.55 : (selected ? 1 : 0.86);
-            componentMetrics[row] = { width: width, height: height, kind: kind, unavailable: unavailable };
+            componentMetrics[row] = { width: width, height: height, kind: kind, unavailable: unavailable,
+                fusionID: fid, fusionDone: known || fid == 0 };
             var countWidth:Number = kind == "plugin" || kind == "plugins" ? 0 : (kind == "left" && returnable > 0 && returnable < uint(value.count || 0) ? 78 : 58);
             var nameWidth:Number = Math.max(24, width - 40 - countWidth - 18);
             var nameField:TextField = addTextTo(row, 40, 4, nameWidth, label, 14,
@@ -1562,6 +1582,127 @@ package aozora.extractor
             fitIconSlot(fallback, x, y);
             setIconColor(fallback, color);
             target.addChild(fallback);
+        }
+
+        private function stopFusion():void
+        {
+            if (fusionScheduled) removeEventListener(Event.ENTER_FRAME, onFusionFrame);
+            fusionScheduled = false;
+        }
+
+        private function scheduleFusion():void
+        {
+            if (!useFusionIcons || fusionOff || !visible || page != "extract") { stopFusion(); return; }
+            if (!fusionScheduled) {
+                fusionScheduled = true;
+                addEventListener(Event.ENTER_FRAME, onFusionFrame, false, 0, true);
+            }
+        }
+
+        private function nextFusionID(layer:Sprite):uint
+        {
+            if (!layer) return 0;
+            for (var i:int = 0; i < layer.numChildren; ++i) {
+                var m:Object = componentMetrics[layer.getChildAt(i)];
+                if (m && m.fusionID && !m.fusionDone) return uint(m.fusionID);
+            }
+            return 0;
+        }
+
+        private function applyFusion(layer:Sprite, id:uint, value:String):void
+        {
+            if (!layer) return;
+            for (var i:int = 0; i < layer.numChildren; ++i) {
+                var row:Sprite = layer.getChildAt(i) as Sprite;
+                var meta:Object = row ? componentMetrics[row] : null;
+                if (!meta || uint(meta.fusionID) != id || meta.fusionDone) continue;
+                meta.fusionDone = true;
+                if (value.length) drawFusion(row.getChildByName("rowIcon") as Sprite, value);
+            }
+        }
+
+        private function rememberFusion(id:uint, value:String):void
+        {
+            var key:String = String(id);
+            if (fusionCache.hasOwnProperty(key)) return;
+            // Bound both the ID count and contour text; includes negative results.
+            while (fusionKeys.length && (fusionKeys.length >= 192 || fusionChars + value.length > 524288)) {
+                var old:String = String(fusionKeys.shift());
+                fusionChars -= String(fusionCache[old]).length;
+                delete fusionCache[old];
+            }
+            fusionCache[key] = value;
+            fusionKeys.push(key);
+            fusionChars += value.length;
+        }
+
+        private function onFusionFrame(e:Event):void
+        {
+            if (!useFusionIcons || fusionOff || !visible || page != "extract") { stopFusion(); return; }
+            var id:uint = nextFusionID(rightRowsLayer);
+            if (!id) id = nextFusionID(leftRowsLayer);
+            if (!id) { stopFusion(); return; }
+            var val:String;
+            if (fusionCache.hasOwnProperty(String(id))) val = String(fusionCache[String(id)]);
+            else {
+                if (!BGSCodeObj || !(BGSCodeObj.VisibleFusionIcon is Function)) {
+                    fusionOff = true; stopFusion(); return;
+                }
+                // Native never waits; unknown, unavailable, or still-rendering providers leave the fallback visible.
+                var raw:* = BGSCodeObj.VisibleFusionIcon(id);
+                if (raw == null || raw == "!") { fusionOff = true; stopFusion(); return; }
+                val = String(raw);
+                if (val == "?") return;
+                if (val.length > 180000 || val.charAt(0) != "}") val = "";
+                rememberFusion(id, val);
+            }
+            // Match the *current* row by base form, not by its potentially stale index.
+            applyFusion(rightRowsLayer, id, val);
+            applyFusion(leftRowsLayer, id, val);
+        }
+
+        private function drawFusion(holder:Sprite, data:String):Boolean
+        {
+            if (!holder || !data || data.length>180000) return false;
+            var art:Shape = new Shape();
+            var g:Graphics = art.graphics;
+            var previous:int=0, points:int=0, startX:int=0, startY:int=0;
+            var i:int=0;
+            while (i<data.length) {
+                var command:int=data.charCodeAt(i++);
+                if (command==125 || command==126) {
+                    if (points) {
+                        if (points<3) return false;
+                        g.lineTo(startX,startY);
+                        points=0;
+                    }
+                    if (command==125) {
+                        if (i>=data.length) return false;
+                        var level:int=data.charCodeAt(i++)-33;
+                        if (level<=previous || level>8) return false;
+                        if (previous) g.endFill();
+                        g.beginFill(0xffffff,(level-previous)/(8-previous));
+                        previous=level;
+                    }
+                    continue;
+                }
+                if (!previous || i>=data.length) return false;
+                var x:int=command-33, y:int=data.charCodeAt(i++)-33;
+                if (x<0 || y<0 || x>64 || y>64) return false;
+                if (points==0) {
+                    startX=x; startY=y;
+                    g.moveTo(x,y);
+                } else g.lineTo(x,y);
+                ++points;
+            }
+            if (points<3) return false;
+            g.lineTo(startX,startY);
+            g.endFill();
+            fitIconSlot(art, 20, ITEM_ROW_HEIGHT / 2);
+            setIconColor(art, themeColor(1.0));
+            while (holder.numChildren) holder.removeChildAt(0);
+            holder.addChild(art);
+            return true;
         }
 
         private function fitIconSlot(display:DisplayObject, x:Number, y:Number):void

@@ -1,4 +1,4 @@
-# Aozora Item Extractor · Translation Kit 1.0.9
+# Aozora Item Extractor · Translation Kit 1.1.0
 
 Copy AozoraItemExtractor_en.txt and edit only the text after each tab. Keep {count}. See Key-Reference.csv for English and Chinese examples. Use Node.js to check a translation or fill missing entries from English into a new MO2 folder.
 

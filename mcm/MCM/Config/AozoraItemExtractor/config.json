@@ -88,7 +88,8 @@
         "default": 0,
         "options": [
           "$AIE_MCM_ICON_FIS",
-          "$AIE_MCM_ICON_BUILTIN"
+          "$AIE_MCM_ICON_BUILTIN",
+          "$AIE_MCM_ICON_FUSION"
         ]
       }
     },
